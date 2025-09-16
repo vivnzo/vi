@@ -1,0 +1,245 @@
+--// Services
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+--// Settings
+local Holding = false
+local AimbotEnabled = false
+local TeamCheck = false
+local AimPart = "Head"
+local Sensitivity = 0.05
+local CircleRadius = 80
+local CircleColor = Color3.fromRGB(255,0,0)
+local ESPEnabled = false
+local RainbowEnabled = false
+local FOVHidden = false
+local ESPPointSize = 5
+local ESPPointColor = Color3.fromRGB(0,255,255)
+
+--// FOV Circle
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+FOVCircle.Radius = CircleRadius
+FOVCircle.Filled = false
+FOVCircle.Color = CircleColor
+FOVCircle.Visible = AimbotEnabled
+FOVCircle.Transparency = 0.6
+FOVCircle.NumSides = 64
+FOVCircle.Thickness = 2
+local FOVHue = 0
+
+--// GUI
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+-- Toggle Button to open menu
+local OpenButton = Instance.new("TextButton")
+OpenButton.Size = UDim2.new(0,50,0,50)
+OpenButton.Position = UDim2.new(0,20,0.5,-25)
+OpenButton.BackgroundColor3 = Color3.fromRGB(0,0,0)
+OpenButton.Text = "+"
+OpenButton.TextColor3 = Color3.fromRGB(255,255,255)
+OpenButton.TextScaled = true
+OpenButton.Parent = ScreenGui
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0,10)
+btnCorner.Parent = OpenButton
+
+-- Frame (Menu)
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0,250,0,350)
+Frame.Position = UDim2.new(0.5,-125,0.5,-175)
+Frame.BackgroundColor3 = Color3.fromRGB(30,30,30)
+Frame.Visible = false
+Frame.AnchorPoint = Vector2.new(0.5,0.5)
+Frame.Parent = ScreenGui
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0,10)
+UICorner.Parent = Frame
+local UIListLayout = Instance.new("UIListLayout")
+UIListLayout.Parent = Frame
+UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+UIListLayout.Padding = UDim.new(0,5)
+
+-- Title
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1,0,0,40)
+Title.BackgroundTransparency = 1
+Title.Text = "VI VMZO"
+Title.TextColor3 = Color3.fromRGB(255,0,0)
+Title.TextScaled = true
+Title.Font = Enum.Font.GothamBlack
+Title.Parent = Frame
+
+-- Toggle helper
+local function CreateToggleButton(name, var)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1,0,0,40)
+	btn.BackgroundColor3 = Color3.fromRGB(50,50,50)
+	btn.Text = name
+	btn.TextColor3 = Color3.fromRGB(255,255,255)
+	btn.TextScaled = true
+	btn.Font = Enum.Font.GothamBold
+	btn.Parent = Frame
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0,10)
+	corner.Parent = btn
+	local function UpdateColor()
+		if var() then
+			btn.BackgroundColor3 = Color3.fromRGB(0,255,0)
+		else
+			btn.BackgroundColor3 = Color3.fromRGB(50,50,50)
+		end
+	end
+	btn.MouseButton1Click:Connect(function()
+		var(not var())
+		UpdateColor()
+	end)
+	UpdateColor()
+	return btn
+end
+
+-- Toggles
+CreateToggleButton("Aimbot", function(current)
+	if current ~= nil then AimbotEnabled = current end
+	return AimbotEnabled
+end)
+CreateToggleButton("ESP", function(current)
+	if current ~= nil then ESPEnabled = current end
+	return ESPEnabled
+end)
+CreateToggleButton("Rainbow FOV", function(current)
+	if current ~= nil then RainbowEnabled = current end
+	return RainbowEnabled
+end)
+CreateToggleButton("Hide FOV", function(current)
+	if current ~= nil then FOVHidden = current end
+	return FOVHidden
+end)
+
+-- Open menu
+OpenButton.MouseButton1Click:Connect(function()
+	Frame.Visible = not Frame.Visible
+end)
+
+-- Drag Frame (Touch)
+local dragging = false
+local dragInput, touchPos, framePos
+local function update(input)
+	local delta = input.Position - touchPos
+	Frame.Position = UDim2.new(framePos.X.Scale, framePos.X.Offset + delta.X, framePos.Y.Scale, framePos.Y.Offset + delta.Y)
+end
+Frame.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		touchPos = input.Position
+		framePos = Frame.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+Frame.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if input == dragInput and dragging then
+		update(input)
+	end
+end)
+
+-- Closest player
+local function GetClosestPlayer()
+	local maxDist = CircleRadius
+	local target = nil
+	local center = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+	for _, pl in pairs(Players:GetPlayers()) do
+		if pl ~= LocalPlayer and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") and pl.Character:FindFirstChild("Humanoid") and pl.Character.Humanoid.Health>0 then
+			if TeamCheck and pl.Team == LocalPlayer.Team then continue end
+			local screenPos = Camera:WorldToViewportPoint(pl.Character.HumanoidRootPart.Position)
+			local vector2Pos = Vector2.new(screenPos.X, screenPos.Y)
+			local dist = (center - vector2Pos).Magnitude
+			if dist < maxDist then
+				maxDist = dist
+				target = pl
+			end
+		end
+	end
+	return target
+end
+
+-- ESP Circles
+local ESPCircles = {}
+local LastKilledPlayer = nil
+
+-- Render
+RunService.RenderStepped:Connect(function()
+	-- Rainbow FOV
+	if RainbowEnabled then
+		FOVHue = (FOVHue + 0.002) % 1
+		FOVCircle.Color = Color3.fromHSV(FOVHue,1,1)
+	else
+		FOVCircle.Color = CircleColor
+	end
+
+	-- Title Rainbow
+	local hue = (tick()/5)%1
+	Title.TextColor3 = Color3.fromHSV(hue,1,1)
+
+	-- FOV Circle
+	FOVCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+	FOVCircle.Radius = CircleRadius
+	FOVCircle.Visible = AimbotEnabled and not FOVHidden
+
+	-- Aimbot (Mobile touch not holding right click, so always on if enabled)
+	if AimbotEnabled then
+		local target = GetClosestPlayer()
+		if target and target.Character and target.Character:FindFirstChild(AimPart) then
+			pcall(function()
+				local tweenInfo = TweenInfo.new(math.max(0.001,Sensitivity),Enum.EasingStyle.Sine,Enum.EasingDirection.Out)
+				local newCFrame = CFrame.new(Camera.CFrame.Position,target.Character[AimPart].Position)
+				TweenService:Create(Camera,tweenInfo,{CFrame=newCFrame}):Play()
+			end)
+		end
+	end
+
+	-- ESP
+	if ESPEnabled then
+		for _, pl in pairs(Players:GetPlayers()) do
+			if pl ~= LocalPlayer and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") and pl.Character:FindFirstChild("Humanoid") then
+				local humanoid = pl.Character.Humanoid
+				if humanoid.Health > 0 then
+					if not ESPCircles[pl] then
+						local c = Drawing.new("Circle")
+						c.Radius = ESPPointSize
+						c.Filled = true
+						c.Color = ESPPointColor
+						c.Thickness = 1
+						ESPCircles[pl] = c
+					end
+					local pos,onScreen = Camera:WorldToViewportPoint(pl.Character.HumanoidRootPart.Position)
+					local c = ESPCircles[pl]
+					c.Visible = onScreen
+					if onScreen then
+						c.Position = Vector2.new(pos.X,pos.Y)
+						c.Radius = ESPPointSize
+						c.Color = ESPPointColor
+					end
+				end
+			end
+		end
+	else
+		for _, c in pairs(ESPCircles) do
+			c.Visible = false
+		end
+	end
+end)
